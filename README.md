@@ -2,6 +2,12 @@
 
 Express 5 and TypeScript API for the Bechedaw community marketplace. MongoDB stores marketplace and Better Auth records.
 
+| Project | Link |
+| --- | --- |
+| Client repository | [github.com/shadianoormou/bechedaw-client](https://github.com/shadianoormou/bechedaw-client) |
+| API repository | [github.com/shadianoormou/bechedaw-server](https://github.com/shadianoormou/bechedaw-server) |
+| Live site | Not deployed yet |
+
 ## Features
 
 - Role checks for buyer, approved seller, and admin actions
