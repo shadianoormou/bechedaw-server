@@ -6,7 +6,6 @@
     "PAYMENT_PROVIDER": "sslcommerz-sandbox",
     "SSL_STORE_ID": "testbox",
     "SSL_STORE_PASSWORD": "qwerty",
-    "AI_GATEWAY_ENABLED": "false",
-    "AI_PROVIDER": "pollinations-classic"
+    "AI_GATEWAY_ENABLED": "true"
   }
 }

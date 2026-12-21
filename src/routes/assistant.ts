@@ -79,11 +79,7 @@ async function understandRequest(message: string): Promise<{
   providerStatus?: string;
 }> {
   const fallback = parseRequest(message);
-  if (
-    !env.GEMINI_API_KEY &&
-    process.env.AI_GATEWAY_ENABLED !== "true" &&
-    process.env.AI_PROVIDER !== "pollinations-classic"
-  )
+  if (!env.GEMINI_API_KEY && process.env.AI_GATEWAY_ENABLED !== "true")
     return {
       ...fallback,
       engine: "local-search",
@@ -100,32 +96,6 @@ async function understandRequest(message: string): Promise<{
           contents: prompt,
         })
       ).text;
-    } else if (process.env.AI_PROVIDER === "pollinations-classic") {
-      const response = await fetch(
-        "https://text.pollinations.ai/openai/chat/completions",
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            model: "openai-fast",
-            messages: [{ role: "user", content: prompt }],
-            max_tokens: 250,
-            temperature: 0,
-          }),
-          signal: AbortSignal.timeout(12000),
-        },
-      );
-      if (!response.ok) {
-        const issue = new Error(
-          `Pollinations Classic returned HTTP ${response.status}`,
-        ) as Error & { statusCode: number };
-        issue.statusCode = response.status;
-        throw issue;
-      }
-      const result = (await response.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      text = result.choices?.[0]?.message?.content;
     } else {
       text = (
         await generateText({
@@ -149,11 +119,7 @@ async function understandRequest(message: string): Promise<{
       ? (parsed.condition as ListingRecord["condition"])
       : undefined;
     return {
-      engine: env.GEMINI_API_KEY
-        ? "gemini"
-        : process.env.AI_PROVIDER === "pollinations-classic"
-          ? "pollinations-classic"
-          : "gemini-via-gateway",
+      engine: env.GEMINI_API_KEY ? "gemini" : "gemini-via-gateway",
       query: textValue(parsed.query),
       category: textValue(parsed.category) ?? fallback.category,
       location: textValue(parsed.location) ?? fallback.location,
@@ -183,9 +149,7 @@ async function understandRequest(message: string): Promise<{
                 ? "oidc-rejected"
                 : "authentication-required"
             : code === 402
-              ? process.env.AI_PROVIDER === "pollinations-classic"
-                ? "free-limit"
-                : "credits-required"
+              ? "credits-required"
               : code === 429
                 ? "rate-limited"
                 : code >= 400
