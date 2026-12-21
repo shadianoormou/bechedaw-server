@@ -1,0 +1,4 @@
+allowBuilds:
+  esbuild: false
+  mongodb-memory-server: false
+  protobufjs: false

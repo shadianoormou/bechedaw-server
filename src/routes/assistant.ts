@@ -1,3 +1,4 @@
+import { generateText } from "ai";
 import { GoogleGenAI } from "@google/genai";
 import { Router } from "express";
 import { z } from "zod";
@@ -8,77 +9,189 @@ import { asyncRoute, parseBody } from "../utils/http.js";
 
 export const assistantRouter = Router();
 
-assistantRouter.post("/chat", asyncRoute(async (req, res) => {
-  const { message } = parseBody(z.object({ message: z.string().trim().min(2).max(1200) }), req.body);
-  const intent = await understandRequest(message);
-  const filter: Record<string, unknown> = { status: { $in: ["approved", "active"] }, deletedAt: { $exists: false } };
-  if (intent.query) filter.$or = [{ title: regex(intent.query) }, { description: regex(intent.query) }];
-  if (intent.category) {
-    const category = await db().collection("categories").findOne({ name: regex(intent.category), isActive: { $ne: false } });
-    filter.categoryId = category?._id?.toString() ?? "__no_matching_category__";
-  }
-  if (intent.location) filter.location = regex(intent.location);
-  if (intent.condition) filter.condition = intent.condition;
-  if (intent.maxPrice) filter.price = { $lte: intent.maxPrice };
-  const listings = await db().collection<ListingRecord>("listings").find(filter).sort({ isFeatured: -1, views: -1, createdAt: -1 }).limit(5).toArray();
+assistantRouter.post(
+  "/chat",
+  asyncRoute(async (req, res) => {
+    const { message } = parseBody(
+      z.object({ message: z.string().trim().min(2).max(1200) }),
+      req.body,
+    );
+    const faq = answerFaq(message);
+    if (faq)
+      return res.json({ success: true, data: { answer: faq, listings: [] } });
+    const intent = await understandRequest(message);
+    const filter: Record<string, unknown> = {
+      status: { $in: ["approved", "active"] },
+      deletedAt: { $exists: false },
+      sellerSuspended: {$ne:true},
+    };
+    if (intent.query)
+      filter.$or = [
+        { title: regex(intent.query) },
+        { description: regex(intent.query) },
+      ];
+    if (intent.category) {
+      const category = await db()
+        .collection("categories")
+        .findOne({ name: regex(intent.category), isActive: { $ne: false } });
+      if (category) filter.categoryId = category._id.toString();
+    }
+    if (intent.location) filter.location = regex(intent.location);
+    if (intent.condition) filter.condition = intent.condition;
+    if (intent.maxPrice) filter.price = { $lte: intent.maxPrice };
+    const listings = await db()
+      .collection<ListingRecord>("listings")
+      .find(filter)
+      .sort({ isFeatured: -1, views: -1, createdAt: -1 })
+      .limit(5)
+      .toArray();
 
-  const faq = answerFaq(message);
-  const answer = listings.length
-    ? `I found ${listings.length} matching listing${listings.length === 1 ? "" : "s"} from Bechedaw's approved marketplace. Here are the closest matches.`
-    : faq ?? "I could not find a matching approved listing yet. Try another product name, category, location, or price range.";
-  res.json({ success: true, data: { answer, listings: listings.map(item => ({ id: item._id.toString(), title: item.title, price: item.price, condition: item.condition, location: item.location, image: item.images?.[0] ?? "", category: item.categoryName ?? "Marketplace" })) } });
-}));
-
-async function understandRequest(message: string): Promise<{ query?: string; category?: string; location?: string; condition?: ListingRecord["condition"]; maxPrice?: number }> {
-  const fallback = parseRequest(message);
-  if (!env.GEMINI_API_KEY) return fallback;
-  try {
-    const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
-    const response = await ai.models.generateContent({
-      model: env.GEMINI_MODEL,
-      contents: `Extract marketplace search filters from the user message. Return only JSON with keys query, category, location, condition, maxPrice. Use null for unknown values. condition must be one of new, like-new, used, refurbished, or null. maxPrice must be a number in BDT or null. Never invent a product. User message: ${message}`,
+    const answer = listings.length
+      ? `I found ${listings.length} matching listing${listings.length === 1 ? "" : "s"} from Bechedaw's approved marketplace. Here are the closest matches.`
+      : "I could not find a matching approved listing yet. Try another product name, category, location, or price range.";
+    res.json({
+      success: true,
+      data: {
+        answer,
+        engine: intent.engine ?? "local-search",
+        listings: listings.map((item) => ({
+          id: item._id.toString(),
+          title: item.title,
+          price: item.price,
+          condition: item.condition,
+          location: item.location,
+          image: item.images?.[0] ?? "",
+          category: item.categoryName ?? "Marketplace",
+        })),
+      },
     });
-    const raw = response.text?.trim().replace(/^```json\s*|```$/g, "");
+  }),
+);
+
+async function understandRequest(
+  message: string,
+): Promise<{
+  query?: string;
+  category?: string;
+  location?: string;
+  condition?: ListingRecord["condition"];
+  maxPrice?: number;
+  engine?: string;
+}> {
+  const fallback = parseRequest(message);
+  if (!env.GEMINI_API_KEY && process.env.AI_GATEWAY_ENABLED !== "true") return {...fallback,engine:"local-search"};
+  try {
+    const prompt = `Extract marketplace search filters from the user message. Return only JSON with keys query, category, location, condition, maxPrice. Use null for unknown values. condition must be new, like-new, used, refurbished, or null. maxPrice is a number in BDT or null. Never invent a product. User message: ${message}`;
+    let text: string|undefined;
+    if (env.GEMINI_API_KEY) {
+      const ai = new GoogleGenAI({apiKey:env.GEMINI_API_KEY});
+      text=(await ai.models.generateContent({model:env.GEMINI_MODEL,contents:prompt})).text;
+    } else {
+      text=(await generateText({model:process.env.AI_GATEWAY_MODEL??'google/gemini-2.5-flash',prompt,maxOutputTokens:250,maxRetries:0,abortSignal:AbortSignal.timeout(15000)})).text;
+    }
+    const raw = text?.trim().replace(/^```json\s*|```$/g, "");
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const safeCondition = ["new", "like-new", "used", "refurbished"].includes(String(parsed.condition)) ? parsed.condition as ListingRecord["condition"] : undefined;
+    const safeCondition = ["new", "like-new", "used", "refurbished"].includes(
+      String(parsed.condition),
+    )
+      ? (parsed.condition as ListingRecord["condition"])
+      : undefined;
     return {
-      query: textValue(parsed.query) ?? fallback.query,
+      engine: env.GEMINI_API_KEY ? "gemini" : "gemini-via-gateway",
+      query: textValue(parsed.query),
       category: textValue(parsed.category) ?? fallback.category,
       location: textValue(parsed.location) ?? fallback.location,
       condition: safeCondition ?? fallback.condition,
       maxPrice: numberValue(parsed.maxPrice) ?? fallback.maxPrice,
     };
   } catch (error) {
-    console.warn("Gemini assistant fallback used", error instanceof Error ? error.message : "unknown error");
+    console.warn(
+      "Gemini assistant fallback used",
+      error instanceof Error ? error.message : "unknown error",
+    );
     return fallback;
   }
 }
 
-function parseRequest(message: string): { query?: string; category?: string; condition?: ListingRecord["condition"]; location?: string; maxPrice?: number } {
-  const price = message.match(/(?:under|below|max(?:imum)?|within)\s*(?:৳|bdt\s*)?([\d,]+)/i) ?? message.match(/(?:৳|bdt)\s*([\d,]+)/i);
-  const condition = message.match(/\b(new|like[- ]new|used|refurbished)\b/i)?.[1]?.toLowerCase().replace("like new", "like-new") as ListingRecord["condition"] | undefined;
-  const location = message.match(/\b(?:in|near|around)\s+([a-z][a-z ]{1,40})/i)?.[1]?.trim();
-  const category = message.match(/\b(electronics?|phones?|furniture|vehicles?|cars?|books?|clothing|fashion|home(?: and living)?)\b/i)?.[1]?.trim();
-  return { query: cleanQuery(message), category, condition, location, maxPrice: price?.[1] ? Number(price[1].replaceAll(",", "")) : undefined };
+function parseRequest(message: string): {
+  query?: string;
+  category?: string;
+  condition?: ListingRecord["condition"];
+  location?: string;
+  maxPrice?: number;
+} {
+  const price =
+    message.match(
+      /(?:under|below|max(?:imum)?|within)\s*(?:৳|bdt\s*)?([\d,]+)/i,
+    ) ?? message.match(/(?:৳|bdt)\s*([\d,]+)/i);
+  const condition = message
+    .match(/\b(new|like[- ]new|used|refurbished)\b/i)?.[1]
+    ?.toLowerCase()
+    .replace("like new", "like-new") as ListingRecord["condition"] | undefined;
+  const location = message
+    .match(/\b(?:in|near|around)\s+([a-z][a-z ]{1,40})/i)?.[1]
+    ?.trim();
+  const category = message
+    .match(
+      /\b(electronics?|phones?|furniture|vehicles?|cars?|books?|clothing|fashion|home(?: and living)?)\b/i,
+    )?.[1]
+    ?.trim();
+  return {
+    query: cleanQuery(message.replace(/\b(?:in|near|around)\s+[a-z ]+$/i, "")),
+    category,
+    condition,
+    location,
+    maxPrice: price?.[1] ? Number(price[1].replaceAll(",", "")) : undefined,
+  };
 }
 
 function cleanQuery(message: string) {
-  return message.replace(/(?:under|below|max(?:imum)?|within)\s*(?:৳|bdt\s*)?[\d,]+/i, "")
-    .replace(/(?:৳|bdt)\s*[\d,]+/i, "").replace(/\b(used|new|like[- ]new|refurbished|in|near|around|dhaka|bdt|taka|৳)\b/gi, " ")
-    .replace(/[^a-z\d ]/gi, " ").trim().slice(0, 70);
+  return message
+    .replace(/(?:under|below|max(?:imum)?|within)\s*(?:৳|bdt\s*)?[\d,]+/i, "")
+    .replace(/(?:৳|bdt)\s*[\d,]+/i, "")
+    .replace(
+      /\b(used|new|like[- ]new|refurbished|in|near|around|dhaka|bdt|taka|৳)\b/gi,
+      " ",
+    )
+    .replace(
+      /\b(i|need|a|an|the|find|show|me|please|looking|for|want|some|bdt)\b/gi,
+      " ",
+    )
+    .replace(/[^a-z\d ]/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 70);
 }
 
 function answerFaq(message: string) {
   const text = message.toLowerCase();
-  if (/how.*(sell|start selling)|become.*seller/.test(text)) return "To sell, create an account, apply to become a seller, and wait for admin approval. Approved sellers can publish listings, which are reviewed before appearing publicly.";
-  if (/payment|pay securely|checkout/.test(text)) return "Payments are processed through the configured gateway. Orders are confirmed only after the backend verifies the gateway response. Never send payment details in chat.";
-  if (/review|rating/.test(text)) return "Buyers can review a seller after the order is marked delivered. Each order can receive one review.";
-  if (/condition/.test(text)) return "Listings use the conditions New, Like new, Used, and Refurbished. Check the seller's description and photos before buying.";
-  if (/buy|order/.test(text)) return "Open an approved listing, review its details, and use Buy now to start checkout. Your order will appear in your dashboard after payment is verified.";
+  if (/how.*(sell|start selling)|become.*seller/.test(text))
+    return "To sell, create an account, apply to become a seller, and wait for admin approval. Approved sellers can publish listings, which are reviewed before appearing publicly.";
+  if (/payment|pay securely|checkout/.test(text))
+    return "Payments are processed through the configured gateway. Orders are confirmed only after the backend verifies the gateway response. Never send payment details in chat.";
+  if (/review|rating/.test(text))
+    return "Buyers can review a seller after the order is marked delivered. Each order can receive one review.";
+  if (/condition/.test(text))
+    return "Listings use the conditions New, Like new, Used, and Refurbished. Check the seller's description and photos before buying.";
+  if (/buy|order/.test(text))
+    return "Open an approved listing, review its details, and use Buy now to start checkout. Your order will appear in your dashboard after payment is verified.";
   return undefined;
 }
 
-function regex(value: string) { return { $regex: value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" }; }
-function textValue(value: unknown) { return typeof value === "string" && value.trim() ? value.trim().slice(0, 80) : undefined; }
-function numberValue(value: unknown) { return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.min(value, 100000000) : undefined; }
+function regex(value: string) {
+  return {
+    $regex: value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    $options: "i",
+  };
+}
+function textValue(value: unknown) {
+  return typeof value === "string" && value.trim()
+    ? value.trim().slice(0, 80)
+    : undefined;
+}
+function numberValue(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.min(value, 100000000)
+    : undefined;
+}

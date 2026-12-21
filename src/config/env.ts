@@ -2,10 +2,18 @@ import "dotenv/config";
 import { z } from "zod";
 
 const schema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  BOOTSTRAP_TOKEN: z.string().min(32).optional(),
+  BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
+  NODE_ENV: z
+    .enum(["development", "test", "production"])
+    .default("development"),
   PORT: z.coerce.number().int().positive().default(4000),
   FRONTEND_ORIGIN: z.string().url().default("http://localhost:3000"),
-  AUTH_JWKS_URL: z.string().url().default("http://localhost:3000/api/auth/jwks"),
+  AUTH_ISSUER: z.string().url().default("http://localhost:3000"),
+  AUTH_JWKS_URL: z
+    .string()
+    .url()
+    .default("http://localhost:3000/api/auth/jwks"),
   MONGODB_URI: z.string().default("mongodb://127.0.0.1:27017"),
   MONGODB_DB: z.string().default("bechedaw"),
   STRIPE_SECRET_KEY: z.string().optional(),

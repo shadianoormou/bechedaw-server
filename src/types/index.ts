@@ -3,8 +3,10 @@ import type { ObjectId } from "mongodb";
 export type Role = "admin" | "user" | "seller";
 export type SellerStatus = "pending" | "approved" | "rejected" | "none";
 export type ListingCondition = "new" | "like-new" | "used" | "refurbished";
-export type ListingStatus = "pending" | "approved" | "rejected" | "sold" | "active";
-export type OrderStatus = "pending" | "confirmed" | "shipped" | "delivered" | "cancelled" | "refunded";
+export type ListingStatus =
+  "pending" | "approved" | "rejected" | "sold" | "active";
+export type OrderStatus =
+  "pending" | "confirmed" | "shipped" | "delivered" | "cancelled" | "refunded";
 export type PaymentStatus = "pending" | "paid" | "failed" | "refunded";
 
 export interface AppUser {
