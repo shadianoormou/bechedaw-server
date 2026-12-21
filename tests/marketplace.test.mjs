@@ -807,3 +807,47 @@ test("SSL sandbox checkout callback validates remotely, rejects tampering, fulfi
     env.PAYMENT_PROVIDER = "stripe";
   }
 });
+
+test("sandbox network failure gives 502 and releases the listing reservation", async () => {
+  const { env } = await import("../dist/config/env.js");
+  env.PAYMENT_PROVIDER = "sslcommerz-sandbox";
+  env.SSL_STORE_ID = "testbox";
+  env.SSL_STORE_PASSWORD = "qwerty";
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (url, options) =>
+    String(url).startsWith("https://sandbox.sslcommerz.com/gwprocess")
+      ? Promise.reject(
+          new TypeError("fetch failed", {
+            cause: { code: "UND_ERR_CONNECT_TIMEOUT" },
+          }),
+        )
+      : originalFetch(url, options);
+  try {
+    const listing = await database
+      .collection("listings")
+      .findOne({ status: "approved" });
+    const result = await request("/api/orders/checkout", {
+      role: "user",
+      method: "POST",
+      body: {
+        listingId: String(listing._id),
+        shippingAddress: "Temporary QA test address",
+      },
+    });
+    assert.equal(result.status, 502);
+    assert.match(result.data.message, /gateway connection failed/);
+    assert.equal(
+      (await database.collection("listings").findOne({ _id: listing._id }))
+        .reservedOrderId,
+      undefined,
+    );
+    const order = await database
+      .collection("orders")
+      .findOne({ listingId: String(listing._id) }, { sort: { createdAt: -1 } });
+    assert.equal(order.status, "cancelled");
+    assert.equal(order.paymentStatus, "unpaid");
+  } finally {
+    globalThis.fetch = originalFetch;
+    env.PAYMENT_PROVIDER = "stripe";
+  }
+});

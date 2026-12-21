@@ -95,10 +95,10 @@ export async function validateSslPayment(validationId: string) {
     val_id: validationId,
     format: "json",
   }).toString();
-  const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
-  const data = (await response.json()) as Record<string, string>;
+  const data = await sandboxRequest<Record<string, string>>(url.toString(), {
+    signal: AbortSignal.timeout(15000),
+  });
   if (
-    !response.ok ||
     !["VALID", "VALIDATED"].includes(data.status ?? "") ||
     data.store_id !== env.SSL_STORE_ID
   )
@@ -123,10 +123,10 @@ export async function refundSslPayment(
     v: "1",
     format: "json",
   }).toString();
-  const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
-  const data = (await response.json()) as Record<string, string>;
+  const data = await sandboxRequest<Record<string, string>>(url.toString(), {
+    signal: AbortSignal.timeout(15000),
+  });
   if (
-    !response.ok ||
     data.APIConnect !== "DONE" ||
     !["success", "refunded", "pending"].includes(
       (data.status ?? "").toLowerCase(),
@@ -145,9 +145,10 @@ export async function getSslRefund(reference: string) {
     refund_ref_id: reference,
     format: "json",
   }).toString();
-  const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
-  const data = (await response.json()) as Record<string, string>;
-  if (!response.ok || data.APIConnect !== "DONE")
+  const data = await sandboxRequest<Record<string, string>>(url.toString(), {
+    signal: AbortSignal.timeout(15000),
+  });
+  if (data.APIConnect !== "DONE")
     throw new HttpError(
       502,
       "The sandbox refund status could not be confirmed.",

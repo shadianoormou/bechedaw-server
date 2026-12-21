@@ -136,23 +136,25 @@ async function understandRequest(message: string): Promise<{
         ? Number(error.statusCode)
         : 0;
     const providerStatus =
-      error instanceof SyntaxError
-        ? "invalid-output"
-        : code === 401 || code === 403
-          ? error instanceof Error &&
-            error.message.includes("No authentication provided")
-            ? "oidc-unavailable"
-            : error instanceof Error &&
-                error.message.includes("Invalid OIDC token")
-              ? "oidc-rejected"
-              : "authentication-required"
-          : code === 402
-            ? "credits-required"
-            : code === 429
-              ? "rate-limited"
-              : code >= 400
-                ? `provider-error-${code}`
-                : "provider-unavailable";
+      error instanceof Error && /add a credit card/i.test(error.message)
+        ? "account-verification-required"
+        : error instanceof SyntaxError
+          ? "invalid-output"
+          : code === 401 || code === 403
+            ? error instanceof Error &&
+              error.message.includes("No authentication provided")
+              ? "oidc-unavailable"
+              : error instanceof Error &&
+                  error.message.includes("Invalid OIDC token")
+                ? "oidc-rejected"
+                : "authentication-required"
+            : code === 402
+              ? "credits-required"
+              : code === 429
+                ? "rate-limited"
+                : code >= 400
+                  ? `provider-error-${code}`
+                  : "provider-unavailable";
     const message =
       error instanceof Error ? error.message : "Provider request failed";
     await db()

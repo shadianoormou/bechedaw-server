@@ -2,11 +2,12 @@
 
 Express 5 and TypeScript API for the Bechedaw community marketplace. MongoDB stores marketplace and Better Auth records.
 
-| Project | Link |
-| --- | --- |
+| Project           | Link                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------- |
 | Client repository | [github.com/shadianoormou/bechedaw-client](https://github.com/shadianoormou/bechedaw-client) |
-| API repository | [github.com/shadianoormou/bechedaw-server](https://github.com/shadianoormou/bechedaw-server) |
-| Live site | Not deployed yet |
+| API repository    | [github.com/shadianoormou/bechedaw-server](https://github.com/shadianoormou/bechedaw-server) |
+| Live site         | [bechedaw-client-eight.vercel.app](https://bechedaw-client-eight.vercel.app)                 |
+| Live API          | [bechedaw-server-two.vercel.app](https://bechedaw-server-two.vercel.app/health)              |
 
 ## Features
 
@@ -14,7 +15,7 @@ Express 5 and TypeScript API for the Bechedaw community marketplace. MongoDB sto
 - Public listing search, filters, sorting, and pagination
 - Seller listing CRUD with admin approval and feature controls
 - Seller application review, account suspension, and category management
-- Buyer checkout through Stripe Checkout, raw body signature verification, amount checks, and idempotent fulfillment
+- SSLCommerz sandbox checkout with server validation, plus a configurable Stripe Checkout adapter with raw signature verification; both use atomic, idempotent fulfillment
 - Order status transitions, reviews, and notifications
 - Gemini shopping intent extraction followed by database-only listing retrieval; deterministic fallback when no key is configured
 - Aggregation based admin and seller dashboards
@@ -35,20 +36,22 @@ The API runs at `http://localhost:4000`. `GET /health` returns service status. S
 
 ## Environment
 
-| Variable | Purpose |
-| --- | --- |
-| `PORT` | API port, default `4000` |
-| `FRONTEND_ORIGIN` | Exact client origin allowed by CORS |
-| `PUBLIC_API_URL` | Public API URL |
-| `AUTH_JWKS_URL` | Better Auth JWKS endpoint, normally `<client-url>/api/auth/jwks` |
-| `MONGODB_URI` | MongoDB connection string |
-| `MONGODB_DB` | Shared database name |
-| `STRIPE_SECRET_KEY` | Stripe secret key used for Checkout and refunds |
-| `STRIPE_WEBHOOK_SECRET` | Signing secret for `/api/payments/webhook` |
-| `GEMINI_API_KEY` | Google AI Studio API key for shopping intent extraction |
-| `GEMINI_MODEL` | Gemini model, defaults to `gemini-2.5-flash` |
+| Variable                              | Purpose                                                          |
+| ------------------------------------- | ---------------------------------------------------------------- |
+| `PORT`                                | API port, default `4000`                                         |
+| `FRONTEND_ORIGIN`                     | Exact client origin allowed by CORS                              |
+| `PUBLIC_API_URL`                      | Public API URL                                                   |
+| `AUTH_JWKS_URL`                       | Better Auth JWKS endpoint, normally `<client-url>/api/auth/jwks` |
+| `MONGODB_URI`                         | MongoDB connection string                                        |
+| `MONGODB_DB`                          | Shared database name                                             |
+| `PAYMENT_PROVIDER`                    | `sslcommerz-sandbox` for the deployed demo, or `stripe`          |
+| `SSL_STORE_ID` / `SSL_STORE_PASSWORD` | SSLCommerz sandbox merchant credentials                          |
+| `STRIPE_SECRET_KEY`                   | Stripe secret key used for Checkout and refunds                  |
+| `STRIPE_WEBHOOK_SECRET`               | Signing secret for `/api/payments/webhook`                       |
+| `GEMINI_API_KEY`                      | Google AI Studio API key for shopping intent extraction          |
+| `GEMINI_MODEL`                        | Gemini model, defaults to `gemini-2.5-flash`                     |
 
-The client also needs `BETTER_AUTH_SECRET`, `MONGODB_URI`, and `MONGODB_DB`. Both services must share the same database and auth secret. Copy `.env.example`; never commit actual credentials.
+The client also needs `BETTER_AUTH_SECRET`, `MONGODB_URI`, and `MONGODB_DB`. Both services share the database. Only the client auth service needs the Better Auth secret; Express verifies its JWTs through the client’s public JWKS endpoint. Copy `.env.example`; never commit actual credentials.
 
 ## First administrator
 
@@ -57,15 +60,15 @@ Register the intended admin account through the client. Then promote that exact 
 ```javascript
 db.users.updateOne(
   { email: "admin@example.com" },
-  { $set: { role: "admin", sellerStatus: "none", isBanned: false } }
-)
+  { $set: { role: "admin", sellerStatus: "none", isBanned: false } },
+);
 ```
 
-Use a real admin email in your private deployment setup. No password or admin account is seeded by this project.
+Use a real admin email in your private deployment setup. The optional demonstration seed creates reviewer accounts only when explicitly invoked.
 
 ## Stripe webhook
 
-Configure Stripe to send `checkout.session.completed`, `checkout.session.async_payment_succeeded`, and `checkout.session.async_payment_failed` to `/api/payments/webhook`. The route consumes the raw request body before JSON parsing and checks the Stripe signature, order amount, currency, and payment state before marking an order paid.
+Configure Stripe to send `checkout.session.completed`, `checkout.session.async_payment_succeeded`, and `checkout.session.async_payment_failed`, and `checkout.session.expired` to `/api/payments/webhook`. The route consumes the raw request body before JSON parsing and checks the Stripe signature, order amount, currency, and payment state before marking an order paid.
 
 ## MongoDB collections
 
@@ -82,4 +85,30 @@ For a quick local check after both services are running, request `GET /health`. 
 
 ## Deployment
 
-Live URL: not deployed yet. Deploy the client and API separately, provision MongoDB and Stripe, add the production environment values to both hosts, set CORS and Better Auth URLs to the deployed origins, and configure the Stripe webhook. Gemini requires `GEMINI_API_KEY`; the assistant remains available with rule-based intent parsing when it is omitted.
+The API is deployed at [bechedaw-server-two.vercel.app](https://bechedaw-server-two.vercel.app), with the client at [bechedaw-client-eight.vercel.app](https://bechedaw-client-eight.vercel.app). Both use a shared free MongoDB Atlas database. Pushes to `main` deploy through the connected Vercel projects.
+
+`vercel.json` selects SSLCommerz sandbox and enables AI Gateway. Its `testbox` / `qwerty` values are the **public demonstration credentials** published in [SSLCommerz's official integration documentation](https://developer.sslcommerz.com/doc/v4/); they are not private merchant secrets. The adapter only talks to the sandbox host. Session creation succeeds from the development machine, but requests from Vercel currently time out. Failed checkout cancels the unpaid order and releases the listing reservation. Hosted settlement remains unverified until gateway connectivity or another configured provider is available. To use a private sandbox store, override the configuration with private deployment variables. Real payments require a separate live merchant integration.
+
+SSLCommerz posts success/IPN events to `/api/payments/ssl/success` or `/api/payments/ssl/ipn`. Random per-order callback state, remote gateway validation, matching merchant, amount, currency, order ID, and an atomic listing reservation are required before fulfillment. A browser redirect alone cannot mark an order paid. Refund requests remain pending until the gateway explicitly reports `refunded`; repeating the admin action checks the existing refund reference.
+
+## Automated integration coverage
+
+The 15-test suite (`pnpm test`) compiles the server and starts a disposable MongoDB replica set. It verifies public search and pagination, JWT role checks, record ownership, listing approval, wishlist and profile updates, checkout reservations and retry, amount and signature verification, webhook replay, payment fulfillment, delivery and reviews, seller approval, bans, category CRUD, refunds, and single-use administrator initialization. Gateway session/settlement/refund responses are stubbed in this suite; Stripe signatures use the real SDK. SSLCommerz callback state, gateway rejection, amount mismatch, replay, and pending/confirmed refund behavior, and network failure reservation cleanup are covered. A hosted sandbox checkout still needs a separate end-to-end payment check.
+
+For an actual Better Auth session check, start both apps against an isolated test database and run `pnpm test:auth` with `QA_MONGODB_URI`, `QA_DATABASE` (must end in `_qa`), `QA_SITE_URL`, and `QA_API_URL`. This creates isolated QA users and checks signup validation, all three roles, login, session recovery, JWT interoperability, duplicate email rejection, wrong passwords, and anonymous route protection.
+
+## Single-use administrator initialization
+
+For a new cloud database, optionally configure `BOOTSTRAP_ADMIN_EMAIL` and a random `BOOTSTRAP_TOKEN` of at least 32 characters. Register that exact account, then POST `/api/setup/bootstrap` with the token in `x-setup-token`. The operation runs in a MongoDB transaction, promotes only the configured account, and records a permanent setup lock. Later attempts return 409. Remove these variables after setup. Without them the endpoint is disabled.
+
+## AI options
+
+`GEMINI_API_KEY` uses the Google Gemini SDK directly. On Vercel, `AI_GATEWAY_ENABLED=true` enables Gemini through the AI SDK’s deployment OIDC authentication; `AI_GATEWAY_MODEL` defaults to `google/gemini-2.5-flash`. Provider failures fall back to deterministic marketplace search. The assistant response includes an `engine` field so deployment checks can distinguish an actual model call from fallback search. Recommendations always come from approved MongoDB listings. The deployed account currently receives an AI Gateway request to add a credit card before free credits are available; no card was added. Direct `GEMINI_API_KEY` configuration remains an alternative. Administrator-only `/api/admin/assistant-status` reports the most recent provider error with credentials redacted.
+
+## Demonstration seed
+
+Set `DEMO_ACCOUNT_PASSWORD`, `MONGODB_URI`, `MONGODB_DB`, and `SEED_SITE_URL`, then run `pnpm seed:demo`. This creates three demo accounts, six categories, and 24 clearly labeled sample listings. Existing demo accounts must authenticate with the configured password; their passwords are not overwritten. Share credentials privately with assignment reviewers.
+
+## npm packages
+
+Express, TypeScript, MongoDB driver, Jose, Stripe, Google GenAI, AI SDK, Zod, Cors, Helmet, Express Rate Limit, Dotenv, and Tsx. The disposable integration database uses `mongodb-memory-server` as a development dependency.
