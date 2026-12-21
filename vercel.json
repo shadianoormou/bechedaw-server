@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "express",
-  "regions": ["iad1"],
+  "regions": ["sin1"],
   "env": {
     "PAYMENT_PROVIDER": "sslcommerz-sandbox",
     "SSL_STORE_ID": "testbox",

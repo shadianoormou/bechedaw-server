@@ -153,6 +153,32 @@ async function understandRequest(message: string): Promise<{
               : code >= 400
                 ? `provider-error-${code}`
                 : "provider-unavailable";
+    const message =
+      error instanceof Error ? error.message : "Provider request failed";
+    await db()
+      .collection<{
+        _id: string;
+        providerStatus: string;
+        code: number;
+        message: string;
+        checkedAt: Date;
+      }>("platformSettings")
+      .updateOne(
+        { _id: "assistant-status" },
+        {
+          $set: {
+            providerStatus,
+            code,
+            message: message
+              .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+              .replace(/eyJ[A-Za-z0-9_.-]+/g, "[redacted]")
+              .slice(0, 1000),
+            checkedAt: new Date(),
+          },
+        },
+        { upsert: true },
+      )
+      .catch(() => undefined);
     return { ...fallback, providerStatus };
   }
 }

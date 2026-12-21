@@ -10,6 +10,18 @@ import { asyncRoute, HttpError, parseBody } from "../utils/http.js";
 
 export const adminRouter = Router();
 adminRouter.use(authenticate, allowRoles("admin"));
+adminRouter.get(
+  "/assistant-status",
+  asyncRoute(async (_req, res) => {
+    const status = await db()
+      .collection<{ _id: string }>("platformSettings")
+      .findOne({ _id: "assistant-status" });
+    res.json({
+      success: true,
+      data: status ?? { providerStatus: "not-checked" },
+    });
+  }),
+);
 
 adminRouter.get(
   "/users",
