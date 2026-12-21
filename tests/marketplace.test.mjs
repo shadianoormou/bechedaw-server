@@ -50,9 +50,9 @@ before(
       replSet: { count: 1 },
       binary: { version: "8.0.17" },
     });
-    process.env.BOOTSTRAP_TOKEN="local_fixture_bootstrap_token_32_characters";
-  process.env.BOOTSTRAP_ADMIN_EMAIL="admin@test.invalid";
-  process.env.NODE_ENV = "test";
+    process.env.BOOTSTRAP_TOKEN = "local_fixture_bootstrap_token_32_characters";
+    process.env.BOOTSTRAP_ADMIN_EMAIL = "admin@test.invalid";
+    process.env.NODE_ENV = "test";
     process.env.MONGODB_URI = replica.getUri();
     process.env.MONGODB_DB = "bechedaw_integration";
     process.env.STRIPE_SECRET_KEY = "sk_test_local_fixture";
@@ -77,17 +77,15 @@ before(
       ["pending", "pending"],
       ["other", "approved"],
     ]) {
-      await database
-        .collection("users")
-        .insertOne({
-          id: role,
-          name: `Test ${role}`,
-          email: `${role}@test.invalid`,
-          role: ["pending", "other"].includes(role) ? "seller" : role,
-          sellerStatus,
-          isBanned: false,
-          createdAt: new Date(),
-        });
+      await database.collection("users").insertOne({
+        id: role,
+        name: `Test ${role}`,
+        email: `${role}@test.invalid`,
+        role: ["pending", "other"].includes(role) ? "seller" : role,
+        sellerStatus,
+        isBanned: false,
+        createdAt: new Date(),
+      });
       tokens[role] = await new SignJWT({})
         .setProtectedHeader({ alg: "RS256", kid: "integration" })
         .setSubject(role)
@@ -96,15 +94,13 @@ before(
         .setExpirationTime("1h")
         .sign(keys.privateKey);
     }
-    await database
-      .collection("categories")
-      .insertOne({
-        _id: categoryId,
-        name: "Electronics",
-        image: photo,
-        description: "Tech",
-        isActive: true,
-      });
+    await database.collection("categories").insertOne({
+      _id: categoryId,
+      name: "Electronics",
+      image: photo,
+      description: "Tech",
+      isActive: true,
+    });
     const { stripeGateway } = await import("../dist/services/stripe.js");
     gateway = stripeGateway();
     gateway.checkout.sessions.create = async (input) => ({
@@ -186,21 +182,19 @@ test("seller creates pending listing; ownership and public moderation hold", asy
   assert.equal((await request(`/api/listings/${listingId}`)).status, 200);
 });
 test("backend filters, price ordering, two-page pagination and malformed queries", async () => {
-  await database
-    .collection("listings")
-    .insertMany(
-      Array.from({ length: 14 }, (_, i) => ({
-        ...draft,
-        title: `Camera ${i}`,
-        price: 1000 + i * 100,
-        sellerId: "seller",
-        status: "approved",
-        isFeatured: false,
-        views: i,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })),
-    );
+  await database.collection("listings").insertMany(
+    Array.from({ length: 14 }, (_, i) => ({
+      ...draft,
+      title: `Camera ${i}`,
+      price: 1000 + i * 100,
+      sellerId: "seller",
+      status: "approved",
+      isFeatured: false,
+      views: i,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })),
+  );
   const first = await request(
     "/api/listings?limit=6&page=1&minPrice=1000&maxPrice=4000&sort=price-asc&condition=used&location=Dhaka",
   );
@@ -633,8 +627,183 @@ test("admin refund uses payment intent once and updates payment and order record
   );
 });
 
-test('one-time administrator setup rejects missing token and locks after initialization',async()=>{
- assert.equal((await request('/api/setup/bootstrap',{method:'POST'})).status,403);
- const init=await request('/api/setup/bootstrap',{method:'POST',headers:{'x-setup-token':'local_fixture_bootstrap_token_32_characters'}});assert.equal(init.status,200);
- assert.equal((await request('/api/setup/bootstrap',{method:'POST',headers:{'x-setup-token':'local_fixture_bootstrap_token_32_characters'}})).status,409);
+test("one-time administrator setup rejects missing token and locks after initialization", async () => {
+  assert.equal(
+    (await request("/api/setup/bootstrap", { method: "POST" })).status,
+    403,
+  );
+  const init = await request("/api/setup/bootstrap", {
+    method: "POST",
+    headers: { "x-setup-token": "local_fixture_bootstrap_token_32_characters" },
+  });
+  assert.equal(init.status, 200);
+  assert.equal(
+    (
+      await request("/api/setup/bootstrap", {
+        method: "POST",
+        headers: {
+          "x-setup-token": "local_fixture_bootstrap_token_32_characters",
+        },
+      })
+    ).status,
+    409,
+  );
+});
+
+test("SSL sandbox checkout callback validates remotely, rejects tampering, fulfills once", async () => {
+  const { env } = await import("../dist/config/env.js");
+  env.PAYMENT_PROVIDER = "sslcommerz-sandbox";
+  env.SSL_STORE_ID = "testbox";
+  env.SSL_STORE_PASSWORD = "qwerty";
+  const originalFetch = globalThis.fetch;
+  let refundCalls = 0;
+  let refundStatus = "success";
+  let validation = {
+    status: "VALID",
+    store_id: "testbox",
+    tran_id: "",
+    amount: "1000",
+    currency: "BDT",
+    bank_tran_id: "bank_ssl_fixture",
+  };
+  globalThis.fetch = async (url, options) => {
+    if (String(url).startsWith("https://sandbox.sslcommerz.com/gwprocess"))
+      return Response.json({
+        status: "SUCCESS",
+        sessionkey: "ssl_local_fixture",
+        GatewayPageURL:
+          "https://sandbox.sslcommerz.com/EasyCheckOut/local-fixture",
+      });
+    if (String(url).includes("merchantTransIDvalidationAPI.php")) {
+      if (new URL(url).searchParams.has("bank_tran_id")) refundCalls++;
+      return Response.json({
+        APIConnect: "DONE",
+        status: refundStatus,
+        refund_ref_id: "refund_fixture",
+      });
+    }
+    if (String(url).startsWith("https://sandbox.sslcommerz.com/validator"))
+      return Response.json(validation);
+    return originalFetch(url, options);
+  };
+  try {
+    const listing = await database
+      .collection("listings")
+      .findOne({ status: "approved" });
+    const checkout = await request("/api/orders/checkout", {
+      role: "user",
+      method: "POST",
+      body: {
+        listingId: String(listing._id),
+        shippingAddress: "Sandbox test address",
+      },
+    });
+    assert.equal(checkout.status, 201);
+    const id = checkout.data.data.orderId;
+    const order = await database
+      .collection("orders")
+      .findOne({ _id: new ObjectId(id) });
+    validation.tran_id = id;
+    validation.amount = String(order.amount);
+    const retry = await request("/api/orders/checkout", {
+      role: "user",
+      method: "POST",
+      body: {
+        listingId: String(listing._id),
+        shippingAddress: "Sandbox test address",
+      },
+    });
+    assert.equal(retry.data.data.orderId, id);
+    assert.equal(
+      (
+        await request(`/api/payments/ssl/ipn?order_id=${id}&state=wrong`, {
+          method: "POST",
+          body: { val_id: "val_fixture" },
+        })
+      ).status,
+      403,
+    );
+    validation.status = "INVALID";
+    assert.equal(
+      (
+        await request(
+          `/api/payments/ssl/ipn?order_id=${id}&state=${order.callbackToken}`,
+          { method: "POST", body: { val_id: "val_fixture" } },
+        )
+      ).status,
+      409,
+    );
+    validation.status = "VALID";
+    validation.amount = "1";
+    assert.equal(
+      (
+        await request(
+          `/api/payments/ssl/ipn?order_id=${id}&state=${order.callbackToken}`,
+          { method: "POST", body: { val_id: "val_fixture" } },
+        )
+      ).status,
+      409,
+    );
+    validation.amount = String(order.amount);
+    assert.equal(
+      (
+        await request(
+          `/api/payments/ssl/ipn?order_id=${id}&state=${order.callbackToken}`,
+          { method: "POST", body: { val_id: "val_fixture" } },
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await request(
+          `/api/payments/ssl/ipn?order_id=${id}&state=${order.callbackToken}`,
+          { method: "POST", body: { val_id: "val_fixture" } },
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (await database.collection("payments").findOne({ orderId: id })).status,
+      "paid",
+    );
+    assert.equal(
+      (await database.collection("orders").findOne({ _id: new ObjectId(id) }))
+        .paymentStatus,
+      "paid",
+    );
+    assert.equal(
+      (
+        await request(`/api/admin/orders/${id}/refund`, {
+          role: "admin",
+          method: "POST",
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (await database.collection("orders").findOne({ _id: new ObjectId(id) }))
+        .paymentStatus,
+      "paid",
+    );
+    refundStatus = "refunded";
+    assert.equal(
+      (
+        await request(`/api/admin/orders/${id}/refund`, {
+          role: "admin",
+          method: "POST",
+        })
+      ).status,
+      200,
+    );
+    assert.equal(refundCalls, 1);
+    assert.equal(
+      (await database.collection("orders").findOne({ _id: new ObjectId(id) }))
+        .paymentStatus,
+      "refunded",
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    env.PAYMENT_PROVIDER = "stripe";
+  }
 });

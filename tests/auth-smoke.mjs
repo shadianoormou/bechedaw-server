@@ -63,12 +63,10 @@ for (const role of ["user", "seller", "admin"]) {
     assert.equal(user.role, "seller");
     assert.equal(user.sellerStatus, "pending");
     assert.equal(
-      await db
-        .collection("sellerApplications")
-        .countDocuments({
-          status: "pending",
-          userId: user.id ?? String(user._id),
-        }),
+      await db.collection("sellerApplications").countDocuments({
+        status: "pending",
+        userId: user.id ?? String(user._id),
+      }),
       1,
     );
   }
@@ -94,9 +92,12 @@ for (const role of ["user", "seller", "admin"]) {
   assert.equal(session.body.user.email, emailFor(role));
   const token = await call("/api/auth/token", undefined, login.cookie);
   assert.equal(token.status, 200, JSON.stringify(token.body));
-  const me = await fetch("http://localhost:4000/api/account/me", {
-    headers: { authorization: `Bearer ${token.body.token}` },
-  });
+  const me = await fetch(
+    (process.env.QA_API_URL ?? "http://localhost:4000") + "/api/account/me",
+    {
+      headers: { authorization: `Bearer ${token.body.token}` },
+    },
+  );
   const payload = await me.json();
   assert.equal(me.status, 200, JSON.stringify(payload));
   assert.equal(payload.data.role, role);

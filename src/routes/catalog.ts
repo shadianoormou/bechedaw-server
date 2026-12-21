@@ -242,13 +242,11 @@ catalogRouter.post(
       "listing",
       result.insertedId.toString(),
     );
-    res
-      .status(201)
-      .json({
-        success: true,
-        data: { id: result.insertedId.toString(), status: "pending" },
-        message: "Listing submitted for admin review.",
-      });
+    res.status(201).json({
+      success: true,
+      data: { id: result.insertedId.toString(), status: "pending" },
+      message: "Listing submitted for admin review.",
+    });
   }),
 );
 
@@ -308,11 +306,16 @@ catalogRouter.patch(
         }))
     )
       throw new HttpError(400, "Choose an active category.");
-    await db()
+    const updated = await db()
       .collection("listings")
       .updateOne(
-        { _id: id },
+        { _id: id, reservedOrderId: { $exists: false } },
         { $set: { ...body, status: "pending", updatedAt: new Date() } },
+      );
+    if (!updated.matchedCount)
+      throw new HttpError(
+        409,
+        "A checkout has started for this listing. Reload before editing.",
       );
     res.json({ success: true, message: "Changes submitted for approval." });
   }),

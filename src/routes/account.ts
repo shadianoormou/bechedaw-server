@@ -168,6 +168,10 @@ accountRouter.get(
         success: true,
         data: {
           role: "seller",
+          listings: listingCounts.reduce(
+            (sum, row) => sum + Number(row.count),
+            0,
+          ),
           listingCounts,
           orders,
           revenue,
@@ -420,12 +424,10 @@ accountRouter.post(
             createdAt: now,
           })),
         );
-    res
-      .status(201)
-      .json({
-        success: true,
-        message: "Application submitted for admin review.",
-      });
+    res.status(201).json({
+      success: true,
+      message: "Application submitted for admin review.",
+    });
   }),
 );
 

@@ -1,4 +1,5 @@
 import { setupRouter } from "./routes/setup.js";
+import { sslPaymentsRouter } from "./routes/ssl-payments.js";
 import cors from "cors";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
@@ -48,6 +49,8 @@ app.post(
   asyncRoute(stripeWebhook),
 );
 app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: false, limit: "1mb" }));
+app.use("/api/payments/ssl", sslPaymentsRouter);
 app.use(
   "/api",
   rateLimit({

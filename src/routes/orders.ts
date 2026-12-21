@@ -1,3 +1,5 @@
+import { createSslSession } from "../services/sslcommerz.js";
+import { randomBytes } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { stripeGateway } from "../services/stripe.js";
@@ -74,7 +76,8 @@ ordersRouter.post(
   "/checkout",
   allowRoles("user", "seller"),
   asyncRoute(async (req, res) => {
-    const stripe = stripeGateway();
+    const ssl = env.PAYMENT_PROVIDER === "sslcommerz-sandbox";
+    const stripe = ssl ? null : stripeGateway();
     const body = parseBody(
       z.object({
         listingId: z.string().min(1),
@@ -84,15 +87,25 @@ ordersRouter.post(
     );
     const listingId = parseId(body.listingId);
     const buyerId = idOf(req.authUser!);
-    const openOrder = await db()
-      .collection("orders")
-      .findOne({
-        buyerId,
-        listingId: body.listingId,
-        paymentStatus: "unpaid",
-        status: "pending",
+    const openOrder = await db().collection("orders").findOne({
+      buyerId,
+      listingId: body.listingId,
+      paymentStatus: "unpaid",
+      status: "pending",
+    });
+    if (
+      ssl &&
+      openOrder?.checkoutUrl &&
+      Number(openOrder.checkoutExpiresAt) > Date.now()
+    )
+      return res.json({
+        success: true,
+        data: {
+          orderId: String(openOrder._id),
+          checkoutUrl: openOrder.checkoutUrl,
+        },
       });
-    if (openOrder?.checkoutSessionId) {
+    if (stripe && openOrder?.checkoutSessionId) {
       const session = await stripe.checkout.sessions.retrieve(
         String(openOrder.checkoutSessionId),
       );
@@ -143,12 +156,52 @@ ordersRouter.post(
         status: "pending",
         paymentStatus: "unpaid",
         shippingAddress: body.shippingAddress,
+        paymentMethod: env.PAYMENT_PROVIDER,
         createdAt: now,
         updatedAt: now,
       });
 
     try {
-      const session = await stripe.checkout.sessions.create(
+      if (ssl) {
+        const callbackToken = randomBytes(32).toString("base64url");
+        const session = await createSslSession({
+          orderId,
+          amount: Number(listing.price),
+          title: String(listing.title),
+          callbackToken,
+        });
+        await db()
+          .collection("orders")
+          .updateOne(
+            { _id: orderObjectId },
+            {
+              $set: {
+                checkoutSessionId: session.id,
+                checkoutUrl: session.url,
+                checkoutExpiresAt: Date.now() + 30 * 60_000,
+                callbackToken,
+              },
+            },
+          );
+        await db()
+          .collection("payments")
+          .insertOne({
+            orderId,
+            transactionId: session.id,
+            amount: Number(listing.price),
+            method: "sslcommerz-sandbox",
+            status: "pending",
+            gatewayResponse: { checkoutSessionId: session.id },
+            createdAt: now,
+          });
+        return res
+          .status(201)
+          .json({
+            success: true,
+            data: { orderId, checkoutUrl: session.url, testMode: true },
+          });
+      }
+      const session = await stripe!.checkout.sessions.create(
         {
           mode: "payment",
           line_items: [
@@ -253,7 +306,11 @@ ordersRouter.patch(
           : order.status === "pending";
     if (!allowed)
       throw new HttpError(409, "This order cannot move to that status.");
-    if (body.status === "cancelled" && order.checkoutSessionId)
+    if (
+      body.status === "cancelled" &&
+      order.checkoutSessionId &&
+      order.paymentMethod !== "sslcommerz-sandbox"
+    )
       await stripeGateway().checkout.sessions.expire(
         String(order.checkoutSessionId),
       );

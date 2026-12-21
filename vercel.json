@@ -1,5 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "express",
-  "regions": ["iad1"]
+  "regions": ["iad1"],
+  "env": {
+    "PAYMENT_PROVIDER": "sslcommerz-sandbox",
+    "SSL_STORE_ID": "testbox",
+    "SSL_STORE_PASSWORD": "qwerty",
+    "AI_GATEWAY_ENABLED": "true"
+  }
 }

@@ -1,3 +1,4 @@
+import { refundSslPayment, getSslRefund } from "../services/sslcommerz.js";
 import { Router } from "express";
 import { z } from "zod";
 import { ObjectId, type Document, type Filter } from "mongodb";
@@ -264,12 +265,10 @@ adminRouter.post(
     const body = parseBody(categorySchema, req.body);
     const category = { ...body, isActive: true, createdAt: new Date() };
     const result = await db().collection("categories").insertOne(category);
-    res
-      .status(201)
-      .json({
-        success: true,
-        data: { id: result.insertedId.toString(), ...category },
-      });
+    res.status(201).json({
+      success: true,
+      data: { id: result.insertedId.toString(), ...category },
+    });
   }),
 );
 
@@ -367,6 +366,56 @@ adminRouter.post(
     const payment = await db()
       .collection("payments")
       .findOne({ orderId: id.toString(), status: "paid" });
+    if (payment?.method === "sslcommerz-sandbox") {
+      const reference = payment.refundGatewayResponse?.refund_ref_id;
+      const refund = reference
+        ? await getSslRefund(String(reference))
+        : await refundSslPayment(
+            String(payment.transactionId),
+            Number(order.amount),
+            `r-${id}`,
+          );
+      await db()
+        .collection("payments")
+        .updateOne(
+          { _id: payment._id },
+          {
+            $set: {
+              refundRequested: true,
+              refundGatewayResponse: refund,
+              updatedAt: new Date(),
+            },
+          },
+        );
+      if (refund.status?.toLowerCase() === "refunded") {
+        await db()
+          .collection("payments")
+          .updateOne(
+            { _id: payment._id },
+            { $set: { status: "refunded", updatedAt: new Date() } },
+          );
+        await db()
+          .collection("orders")
+          .updateOne(
+            { _id: id },
+            {
+              $set: {
+                status: "refunded",
+                paymentStatus: "refunded",
+                updatedAt: new Date(),
+              },
+            },
+          );
+        return res.json({
+          success: true,
+          message: "Sandbox refund confirmed by the gateway.",
+        });
+      }
+      return res.json({
+        success: true,
+        message: "Sandbox refund request submitted for gateway processing.",
+      });
+    }
     if (!payment?.gatewayPaymentIntentId)
       throw new HttpError(
         409,
@@ -514,15 +563,13 @@ async function notify(
   type: string,
   referenceId: string,
 ) {
-  await db()
-    .collection("notifications")
-    .insertOne({
-      userId,
-      title,
-      message,
-      type,
-      referenceId,
-      read: false,
-      createdAt: new Date(),
-    });
+  await db().collection("notifications").insertOne({
+    userId,
+    title,
+    message,
+    type,
+    referenceId,
+    read: false,
+    createdAt: new Date(),
+  });
 }
