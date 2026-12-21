@@ -1,6 +1,42 @@
 import { env } from "../config/env.js";
 import { HttpError } from "../utils/http.js";
 const base = "https://sandbox.sslcommerz.com";
+async function sandboxRequest<T>(
+  url: string,
+  options?: RequestInit,
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, options);
+  } catch (error) {
+    const cause =
+      error instanceof Error && "cause" in error ? error.cause : undefined;
+    const code =
+      typeof cause === "object" && cause !== null && "code" in cause
+        ? String(cause.code)
+        : error instanceof Error
+          ? error.name
+          : "unknown";
+    console.warn("Sandbox gateway connection failed", code);
+    throw new HttpError(
+      502,
+      `Sandbox gateway connection failed (${code}). Please try again.`,
+    );
+  }
+  if (!response.ok)
+    throw new HttpError(
+      502,
+      `Sandbox gateway returned HTTP ${response.status}.`,
+    );
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new HttpError(
+      502,
+      "Sandbox gateway returned an unreadable response. Please try again.",
+    );
+  }
+}
 function store() {
   if (!env.SSL_STORE_ID || !env.SSL_STORE_PASSWORD)
     throw new HttpError(503, "The sandbox payment service is not configured.");
@@ -14,7 +50,11 @@ export async function createSslSession(input: {
 }) {
   const callback = (outcome: string) =>
     `${env.PUBLIC_API_URL}/api/payments/ssl/${outcome}?order_id=${input.orderId}&state=${encodeURIComponent(input.callbackToken)}`;
-  const response = await fetch(`${base}/gwprocess/v4/api.php`, {
+  const data = await sandboxRequest<{
+    status?: string;
+    GatewayPageURL?: string;
+    sessionkey?: string;
+  }>(`${base}/gwprocess/v4/api.php`, {
     method: "POST",
     body: new URLSearchParams({
       ...store(),
@@ -38,17 +78,7 @@ export async function createSslSession(input: {
     }),
     signal: AbortSignal.timeout(20000),
   });
-  const data = (await response.json()) as {
-    status?: string;
-    GatewayPageURL?: string;
-    sessionkey?: string;
-  };
-  if (
-    !response.ok ||
-    data.status !== "SUCCESS" ||
-    !data.GatewayPageURL ||
-    !data.sessionkey
-  )
+  if (data.status !== "SUCCESS" || !data.GatewayPageURL || !data.sessionkey)
     throw new HttpError(
       502,
       "The sandbox gateway could not start checkout. Please try again.",

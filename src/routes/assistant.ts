@@ -139,7 +139,13 @@ async function understandRequest(message: string): Promise<{
       error instanceof SyntaxError
         ? "invalid-output"
         : code === 401 || code === 403
-          ? "authentication-required"
+          ? error instanceof Error &&
+            error.message.includes("No authentication provided")
+            ? "oidc-unavailable"
+            : error instanceof Error &&
+                error.message.includes("Invalid OIDC token")
+              ? "oidc-rejected"
+              : "authentication-required"
           : code === 402
             ? "credits-required"
             : code === 429
