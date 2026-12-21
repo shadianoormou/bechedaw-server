@@ -23,7 +23,7 @@ assistantRouter.post(
     const filter: Record<string, unknown> = {
       status: { $in: ["approved", "active"] },
       deletedAt: { $exists: false },
-      sellerSuspended: {$ne:true},
+      sellerSuspended: { $ne: true },
     };
     if (intent.query)
       filter.$or = [
@@ -54,6 +54,7 @@ assistantRouter.post(
       data: {
         answer,
         engine: intent.engine ?? "local-search",
+        providerStatus: intent.providerStatus ?? "available",
         listings: listings.map((item) => ({
           id: item._id.toString(),
           title: item.title,
@@ -68,29 +69,49 @@ assistantRouter.post(
   }),
 );
 
-async function understandRequest(
-  message: string,
-): Promise<{
+async function understandRequest(message: string): Promise<{
   query?: string;
   category?: string;
   location?: string;
   condition?: ListingRecord["condition"];
   maxPrice?: number;
   engine?: string;
+  providerStatus?: string;
 }> {
   const fallback = parseRequest(message);
-  if (!env.GEMINI_API_KEY && process.env.AI_GATEWAY_ENABLED !== "true") return {...fallback,engine:"local-search"};
+  if (!env.GEMINI_API_KEY && process.env.AI_GATEWAY_ENABLED !== "true")
+    return {
+      ...fallback,
+      engine: "local-search",
+      providerStatus: "not-configured",
+    };
   try {
     const prompt = `Extract marketplace search filters from the user message. Return only JSON with keys query, category, location, condition, maxPrice. Use null for unknown values. condition must be new, like-new, used, refurbished, or null. maxPrice is a number in BDT or null. Never invent a product. User message: ${message}`;
-    let text: string|undefined;
+    let text: string | undefined;
     if (env.GEMINI_API_KEY) {
-      const ai = new GoogleGenAI({apiKey:env.GEMINI_API_KEY});
-      text=(await ai.models.generateContent({model:env.GEMINI_MODEL,contents:prompt})).text;
+      const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
+      text = (
+        await ai.models.generateContent({
+          model: env.GEMINI_MODEL,
+          contents: prompt,
+        })
+      ).text;
     } else {
-      text=(await generateText({model:process.env.AI_GATEWAY_MODEL??'google/gemini-2.5-flash',prompt,maxOutputTokens:250,maxRetries:0,abortSignal:AbortSignal.timeout(15000)})).text;
+      text = (
+        await generateText({
+          model: process.env.AI_GATEWAY_MODEL ?? "google/gemini-2.5-flash",
+          prompt,
+          maxOutputTokens: 512,
+          maxRetries: 0,
+          providerOptions: {
+            google: { thinkingConfig: { thinkingBudget: 0 } },
+          },
+          abortSignal: AbortSignal.timeout(15000),
+        })
+      ).text;
     }
     const raw = text?.trim().replace(/^```json\s*|```$/g, "");
-    if (!raw) return fallback;
+    if (!raw) return { ...fallback, providerStatus: "empty-output" };
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const safeCondition = ["new", "like-new", "used", "refurbished"].includes(
       String(parsed.condition),
@@ -110,7 +131,23 @@ async function understandRequest(
       "Gemini assistant fallback used",
       error instanceof Error ? error.message : "unknown error",
     );
-    return fallback;
+    const code =
+      typeof error === "object" && error !== null && "statusCode" in error
+        ? Number(error.statusCode)
+        : 0;
+    const providerStatus =
+      error instanceof SyntaxError
+        ? "invalid-output"
+        : code === 401 || code === 403
+          ? "authentication-required"
+          : code === 402
+            ? "credits-required"
+            : code === 429
+              ? "rate-limited"
+              : code >= 400
+                ? `provider-error-${code}`
+                : "provider-unavailable";
+    return { ...fallback, providerStatus };
   }
 }
 
