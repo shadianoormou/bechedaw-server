@@ -24,6 +24,8 @@ const schema = z.object({
   PUBLIC_API_URL: z.string().url().default("http://localhost:4000"),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default("gemini-2.5-flash"),
+  XAI_API_KEY: z.string().optional(),
+  XAI_MODEL: z.string().default("grok-4.20-0309-non-reasoning"),
 });
 
 export const env = schema.parse(process.env);

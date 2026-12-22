@@ -79,7 +79,11 @@ async function understandRequest(message: string): Promise<{
   providerStatus?: string;
 }> {
   const fallback = parseRequest(message);
-  if (!env.GEMINI_API_KEY && process.env.AI_GATEWAY_ENABLED !== "true")
+  if (
+    !env.XAI_API_KEY &&
+    !env.GEMINI_API_KEY &&
+    process.env.AI_GATEWAY_ENABLED !== "true"
+  )
     return {
       ...fallback,
       engine: "local-search",
@@ -88,7 +92,11 @@ async function understandRequest(message: string): Promise<{
   try {
     const prompt = `Extract marketplace search filters from the user message. Return only JSON with keys query, category, location, condition, maxPrice. Use null for unknown values. condition must be new, like-new, used, refurbished, or null. maxPrice is a number in BDT or null. Never invent a product. User message: ${message}`;
     let text: string | undefined;
-    if (env.GEMINI_API_KEY) {
+    let engine: "grok" | "gemini" | "gemini-via-gateway";
+    if (env.XAI_API_KEY) {
+      text = await extractWithGrok(prompt);
+      engine = "grok";
+    } else if (env.GEMINI_API_KEY) {
       const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
       text = (
         await ai.models.generateContent({
@@ -96,6 +104,7 @@ async function understandRequest(message: string): Promise<{
           contents: prompt,
         })
       ).text;
+      engine = "gemini";
     } else {
       text = (
         await generateText({
@@ -109,6 +118,7 @@ async function understandRequest(message: string): Promise<{
           abortSignal: AbortSignal.timeout(15000),
         })
       ).text;
+      engine = "gemini-via-gateway";
     }
     const raw = text?.trim().replace(/^```json\s*|```$/g, "");
     if (!raw) return { ...fallback, providerStatus: "empty-output" };
@@ -119,7 +129,7 @@ async function understandRequest(message: string): Promise<{
       ? (parsed.condition as ListingRecord["condition"])
       : undefined;
     return {
-      engine: env.GEMINI_API_KEY ? "gemini" : "gemini-via-gateway",
+      engine,
       query: textValue(parsed.query),
       category: textValue(parsed.category) ?? fallback.category,
       location: textValue(parsed.location) ?? fallback.location,
@@ -128,7 +138,7 @@ async function understandRequest(message: string): Promise<{
     };
   } catch (error) {
     console.warn(
-      "Gemini assistant fallback used",
+      "Model-backed assistant fallback used",
       error instanceof Error ? error.message : "unknown error",
     );
     const code =
@@ -183,6 +193,43 @@ async function understandRequest(message: string): Promise<{
       .catch(() => undefined);
     return { ...fallback, providerStatus };
   }
+}
+
+async function extractWithGrok(prompt: string) {
+  const response = await fetch("https://api.x.ai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${env.XAI_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: env.XAI_MODEL,
+      messages: [
+        {
+          role: "system",
+          content:
+            "Extract marketplace filters. Follow the requested JSON schema exactly and do not add commentary.",
+        },
+        { role: "user", content: prompt },
+      ],
+      temperature: 0,
+      max_tokens: 256,
+      response_format: { type: "json_object" },
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const payload = (await response.json().catch(() => ({}))) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    error?: { message?: string };
+  };
+  if (!response.ok) {
+    const error = new Error(
+      payload.error?.message ?? `xAI request failed with HTTP ${response.status}`,
+    ) as Error & { statusCode: number };
+    error.statusCode = response.status;
+    throw error;
+  }
+  return payload.choices?.[0]?.message?.content;
 }
 
 function parseRequest(message: string): {

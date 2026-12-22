@@ -17,7 +17,7 @@ Express 5 and TypeScript API for the Bechedaw community marketplace. MongoDB sto
 - Seller application review, account suspension, and category management
 - SSLCommerz sandbox checkout with server validation, plus a configurable Stripe Checkout adapter with raw signature verification; both use atomic, idempotent fulfillment
 - Order status transitions, reviews, and notifications
-- Gemini shopping intent extraction followed by database-only listing retrieval; deterministic fallback when no key is configured
+- Grok/xAI or Gemini shopping-intent extraction followed by database-only listing retrieval; deterministic fallback when no provider is configured
 - Aggregation based admin and seller dashboards
 - Request validation, rate limits, CORS, helmet headers, and MongoDB indexes
 
@@ -44,12 +44,14 @@ The API runs at `http://localhost:4000`. `GET /health` returns service status. S
 | `AUTH_JWKS_URL`                       | Better Auth JWKS endpoint, normally `<client-url>/api/auth/jwks` |
 | `MONGODB_URI`                         | MongoDB connection string                                        |
 | `MONGODB_DB`                          | Shared database name                                             |
-| `PAYMENT_PROVIDER`                    | `sslcommerz-sandbox` for the deployed demo, or `stripe`          |
+| `PAYMENT_PROVIDER`                    | `stripe` for the deployed demo, or `sslcommerz-sandbox`          |
 | `SSL_STORE_ID` / `SSL_STORE_PASSWORD` | SSLCommerz sandbox merchant credentials                          |
 | `STRIPE_SECRET_KEY`                   | Stripe secret key used for Checkout and refunds                  |
 | `STRIPE_WEBHOOK_SECRET`               | Signing secret for `/api/payments/webhook`                       |
 | `GEMINI_API_KEY`                      | Google AI Studio API key for shopping intent extraction          |
 | `GEMINI_MODEL`                        | Gemini model, defaults to `gemini-2.5-flash`                     |
+| `XAI_API_KEY`                         | xAI API key for shopping intent extraction                       |
+| `XAI_MODEL`                           | xAI model, defaults to `grok-4.20-0309-non-reasoning`            |
 
 The client also needs `BETTER_AUTH_SECRET`, `MONGODB_URI`, and `MONGODB_DB`. Both services share the database. Only the client auth service needs the Better Auth secret; Express verifies its JWTs through the client’s public JWKS endpoint. Copy `.env.example`; never commit actual credentials.
 
@@ -81,7 +83,7 @@ pnpm exec tsc --noEmit
 pnpm build
 ```
 
-For a quick local check after both services are running, request `GET /health`. Checkout, webhook delivery, and Gemini behavior require provider credentials and a reachable MongoDB instance.
+For a quick local check after both services are running, request `GET /health`. Checkout, webhook delivery, and model-backed assistant behavior require provider credentials and a reachable MongoDB instance.
 
 ## Deployment
 
@@ -103,7 +105,7 @@ For a new cloud database, optionally configure `BOOTSTRAP_ADMIN_EMAIL` and a ran
 
 ## AI options
 
-`GEMINI_API_KEY` uses the Google Gemini SDK directly. On Vercel, `AI_GATEWAY_ENABLED=true` enables Gemini through the AI SDK’s deployment OIDC authentication; `AI_GATEWAY_MODEL` defaults to `google/gemini-2.5-flash`. Provider failures fall back to deterministic marketplace search. The assistant response includes an `engine` field so deployment checks can distinguish an actual model call from fallback search. Recommendations always come from approved MongoDB listings. The deployed account currently receives an AI Gateway request to add a credit card before free credits are available; no card was added. Direct `GEMINI_API_KEY` configuration remains an alternative. Administrator-only `/api/admin/assistant-status` reports the most recent provider error with credentials redacted.
+`XAI_API_KEY` uses xAI's OpenAI-compatible API and takes precedence when configured. `GEMINI_API_KEY` remains supported through the Google Gemini SDK; `AI_GATEWAY_ENABLED=true` is the final optional route through Vercel AI Gateway. Provider failures fall back to deterministic marketplace search. The assistant response includes an `engine` field so deployment checks can distinguish a real model call from fallback search. Recommendations always come from approved MongoDB listings. Production uses the free Grok/xAI Vercel Marketplace integration. Administrator-only `/api/admin/assistant-status` reports the most recent provider error with credentials redacted.
 
 ## Demonstration seed
 
