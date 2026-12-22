@@ -132,6 +132,37 @@ after(async () => {
   await replica?.stop();
 });
 
+test("messaging protects private conversations and refreshes read state", async () => {
+  const buyer = await database.collection("users").findOne({ id: "user" });
+  const seller = await database.collection("users").findOne({ id: "seller" });
+  const senderId = "user";
+  const recipientId = seller._id.toString();
+  assert.equal((await request("/api/messages/threads")).status, 401);
+  const send = await request("/api/messages", {
+    role: "user", method: "POST", body: { recipientId, body: "Is this find still available?" },
+  });
+  assert.equal(send.status, 201);
+  const mine = await request(`/api/messages/with/${recipientId}`, { role: "user" });
+  assert.equal(mine.data.data.length, 1);
+  assert.equal(mine.data.data[0].senderId, senderId);
+  const outsider = await request(`/api/messages/with/${recipientId}`, { role: "other" });
+  assert.equal(outsider.data.data.length, 0);
+  const threads = await request("/api/messages/threads", { role: "user" });
+  assert.equal(threads.data.data[0].user.email, undefined);
+  assert.equal(threads.data.data[0].user.name, "Test seller");
+  const banned = await database.collection("users").insertOne({name:"Suspended", email:"banned@test.invalid", isBanned:true});
+  assert.equal((await request("/api/messages", {role:"user", method:"POST", body:{recipientId:banned.insertedId.toString(), body:"Hi"}})).status, 403);
+  const forgedOrder = await request("/api/messages", {role:"user", method:"POST", body:{recipientId, body:"Hello", orderId:new ObjectId().toString()}});
+  assert.equal(forgedOrder.status, 403);
+  // Use the actual ObjectId identity for an incoming message to test its read marker.
+  await database.collection("messages").insertOne({senderId: recipientId, recipientId: "user", body:"Yes, available", createdAt:new Date()});
+  await request(`/api/messages/with/${recipientId}`, {role:"user"});
+  const read = await database.collection("messages").findOne({senderId:recipientId, recipientId:"user"});
+  assert.ok(read.readAt instanceof Date);
+  await database.collection("messages").deleteMany({$or:[{senderId},{recipientId:senderId}]});
+  await database.collection("users").deleteOne({_id:banned.insertedId});
+});
+
 test("health and unauthenticated role gates", async () => {
   assert.equal((await request("/health")).status, 200);
   assert.equal((await request("/api/account/me")).status, 401);

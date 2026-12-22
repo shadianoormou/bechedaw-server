@@ -40,6 +40,8 @@ export async function closeDatabase(): Promise<void> {
 
 async function createIndexes(database: Db): Promise<void> {
   await Promise.all([
+    database.collection("messages").createIndex({ senderId: 1, recipientId: 1, createdAt: -1 }),
+    database.collection("messages").createIndex({ recipientId: 1, readAt: 1, createdAt: -1 }),
     database
       .collection("users")
       .createIndex({ email: 1 }, { unique: true, name: "users_email_uidx" }),

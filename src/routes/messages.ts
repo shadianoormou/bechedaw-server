@@ -28,7 +28,7 @@ messagesRouter.get(
     const users = await db()
       .collection("users")
       .find({ _id: { $in: ids.map((id) => new ObjectId(id)) } })
-      .project({ name: 1, email: 1, image: 1, businessName: 1 })
+      .project({ name: 1, image: 1, businessName: 1 })
       .toArray();
     const userById = new Map(users.map((user) => [user._id.toString(), user]));
     res.json({
@@ -59,14 +59,14 @@ messagesRouter.get(
           { senderId: other, recipientId: me },
         ],
       })
-      .sort({ createdAt: 1 })
+      .sort({ createdAt: -1, _id: -1 })
       .limit(200)
       .toArray();
     await db().collection("messages").updateMany(
       { senderId: other, recipientId: me, readAt: { $exists: false } },
       { $set: { readAt: new Date() } },
     );
-    res.json({ success: true, data: messages });
+    res.json({ success: true, data: messages.reverse() });
   }),
 );
 
@@ -87,6 +87,29 @@ messagesRouter.post(
       throw new HttpError(400, "You cannot message yourself.");
     const recipient = await db().collection("users").findOne({ _id: new ObjectId(body.recipientId) });
     if (!recipient) throw new HttpError(404, "Recipient not found.");
+    if (recipient.isBanned) throw new HttpError(403, "This member is unavailable.");
+    if (body.listingId) {
+      if (!ObjectId.isValid(body.listingId)) throw new HttpError(400, "Invalid listing.");
+      const listing = await db().collection("listings").findOne({
+        _id: new ObjectId(body.listingId),
+        sellerId: body.recipientId,
+        deletedAt: { $exists: false },
+        sellerSuspended: { $ne: true },
+        status: { $in: ["approved", "active"] },
+      });
+      if (!listing) throw new HttpError(404, "This seller's listing is unavailable.");
+    }
+    if (body.orderId) {
+      if (!ObjectId.isValid(body.orderId)) throw new HttpError(400, "Invalid order.");
+      const order = await db().collection("orders").findOne({
+        _id: new ObjectId(body.orderId),
+        $or: [
+          { buyerId: senderId, sellerId: body.recipientId },
+          { sellerId: senderId, buyerId: body.recipientId },
+        ],
+      });
+      if (!order) throw new HttpError(403, "You cannot message about this order.");
+    }
     const createdAt = new Date();
     await db().collection("messages").insertOne({
       senderId,
