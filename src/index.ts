@@ -15,6 +15,7 @@ import { catalogRouter } from "./routes/catalog.js";
 import { contactRouter } from "./routes/contact.js";
 import { ordersRouter } from "./routes/orders.js";
 import { paymentsRouter, stripeWebhook } from "./routes/payments.js";
+import { messagesRouter } from "./routes/messages.js";
 import { asyncRoute, HttpError } from "./utils/http.js";
 
 const app = express();
@@ -82,6 +83,7 @@ app.use("/api", catalogRouter);
 app.use("/api/account", accountRouter);
 app.use("/api/account", analyticsRouter);
 app.use("/api/orders", ordersRouter);
+app.use("/api/messages", messagesRouter);
 app.use("/api/payments", paymentsRouter);
 app.use("/api/assistant", assistantRouter);
 app.use("/api", contactRouter);

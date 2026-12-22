@@ -157,6 +157,52 @@ catalogRouter.get(
 );
 
 catalogRouter.get(
+  "/testimonials",
+  asyncRoute(async (_req, res) => {
+    const testimonials = await db()
+      .collection("reviews")
+      .aggregate([
+        { $sort: { createdAt: -1 } },
+        { $limit: 8 },
+        {
+          $lookup: {
+            from: "users",
+            let: { reviewerId: "$reviewerId" },
+            pipeline: [
+              { $match: { $expr: { $eq: [{ $toString: "$_id" }, "$$reviewerId"] } } },
+              { $project: { name: 1, image: 1 } },
+            ],
+            as: "reviewer",
+          },
+        },
+        {
+          $lookup: {
+            from: "listings",
+            let: { listingId: "$listingId" },
+            pipeline: [
+              { $match: { $expr: { $eq: [{ $toString: "$_id" }, "$$listingId"] } } },
+              { $project: { title: 1 } },
+            ],
+            as: "listing",
+          },
+        },
+        {
+          $project: {
+            _id: 1,
+            rating: 1,
+            comment: 1,
+            reviewerName: { $ifNull: [{ $arrayElemAt: ["$reviewer.name", 0] }, "Bechedaw buyer"] },
+            reviewerImage: { $arrayElemAt: ["$reviewer.image", 0] },
+            listingTitle: { $ifNull: [{ $arrayElemAt: ["$listing.title", 0] }, "Community find"] },
+          },
+        },
+      ])
+      .toArray();
+    res.json({ success: true, data: testimonials });
+  }),
+);
+
+catalogRouter.get(
   "/listings/:id",
   asyncRoute(async (req, res) => {
     const routeId = routeParam(req, "id");

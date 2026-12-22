@@ -26,6 +26,8 @@ const schema = z.object({
   GEMINI_MODEL: z.string().default("gemini-2.5-flash"),
   XAI_API_KEY: z.string().optional(),
   XAI_MODEL: z.string().default("grok-4.20-0309-non-reasoning"),
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().default("Bechedaw <notifications@bechedaw.com>"),
 });
 
 export const env = schema.parse(process.env);
