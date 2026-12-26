@@ -1,5 +1,15 @@
 import { env } from "../config/env.js";
 import { db } from "../db/mongo.js";
+import nodemailer from "nodemailer";
+
+const smtpTransport = env.SMTP_USER && env.SMTP_PASS
+  ? nodemailer.createTransport({
+      host: env.SMTP_HOST,
+      port: env.SMTP_PORT,
+      secure: env.SMTP_PORT === 465,
+      auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
+    })
+  : null;
 
 export async function sendEmailNotification(input: {
   to: string;
@@ -11,11 +21,26 @@ export async function sendEmailNotification(input: {
     to: input.to,
     subject: input.subject,
     text: input.text,
-    status: env.RESEND_API_KEY ? "sending" : "pending_configuration",
+    status: smtpTransport || env.RESEND_API_KEY ? "sending" : "pending_configuration",
     createdAt: new Date(),
   });
-  if (!env.RESEND_API_KEY) return false;
+  if (!smtpTransport && !env.RESEND_API_KEY) return false;
   try {
+    if (smtpTransport) {
+      const result = await smtpTransport.sendMail({
+        from: env.SMTP_FROM ?? env.SMTP_USER,
+        to: input.to,
+        subject: input.subject,
+        text: input.text,
+      });
+      await outbox.updateOne({ _id: record.insertedId }, { $set: {
+        status: "accepted",
+        providerId: result.messageId,
+        provider: "smtp",
+        updatedAt: new Date(),
+      } });
+      return true;
+    }
     const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
