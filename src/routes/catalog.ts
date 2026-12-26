@@ -366,6 +366,7 @@ catalogRouter.patch(
       );
     if (typeof body.price === "number" && body.price < Number(listing.price)) {
       const oldPrice = Number(listing.price);
+      const newPrice = body.price;
       const watchers = await db()
         .collection<{ id?: string; _id?: ObjectId; email?: string; name?: string }>(
           "users",
@@ -385,20 +386,20 @@ catalogRouter.patch(
             watchers.map((watcher) => ({
               userId: String(watcher.id ?? watcher._id),
               title: "Wishlist price drop",
-              message: `${listing.title} dropped from ৳${oldPrice.toLocaleString()} to ৳${body.price!.toLocaleString()}.`,
+              message: `${listing.title} dropped from ৳${oldPrice.toLocaleString()} to ৳${newPrice.toLocaleString()}.`,
               type: "price-drop",
               referenceId: id.toString(),
               read: false,
               createdAt: now,
             })),
           );
-        for (const watcher of watchers) {
+        await Promise.all(watchers.map(async (watcher) => {
           const watcherId = String(watcher.id ?? watcher._id);
-          void sendUserEmail(watcherId, {
+          await sendUserEmail(watcherId, {
             subject: `Price drop: ${listing.title}`,
-            text: `Good news${watcher.name ? `, ${watcher.name}` : ""}!\n\n${listing.title} on your Bechedaw wishlist is now ৳${body.price.toLocaleString()} (was ৳${oldPrice.toLocaleString()}).\n\nOpen the listing to see the updated details.`,
+            text: `Good news${watcher.name ? `, ${watcher.name}` : ""}!\n\n${listing.title} on your Bechedaw wishlist is now ৳${newPrice.toLocaleString()} (was ৳${oldPrice.toLocaleString()}).\n\nOpen the listing to see the updated details.`,
           }).catch(() => false);
-        }
+        }));
       }
     }
     res.json({ success: true, message: "Changes submitted for approval." });

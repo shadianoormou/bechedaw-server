@@ -364,7 +364,7 @@ ordersRouter.patch(
               subject: `Bechedaw order ${id} was cancelled`,
               text: `Order ${id} was cancelled and the listing reservation was released.`,
             };
-    void sendUserEmail(statusEmail.userId, {
+    await sendUserEmail(statusEmail.userId, {
       subject: statusEmail.subject,
       text: statusEmail.text,
     }).catch(() => false);

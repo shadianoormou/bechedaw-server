@@ -196,7 +196,7 @@ adminRouter.patch(
       "seller-application",
       id.toString(),
     );
-    void sendUserEmail(application.userId, {
+    await sendUserEmail(application.userId, {
       subject:
         body.decision === "approved"
           ? "Your Bechedaw seller application was approved"
@@ -265,7 +265,7 @@ adminRouter.patch(
         "listing",
         id.toString(),
       );
-      void sendUserEmail(String(listing.sellerId), {
+      await sendUserEmail(String(listing.sellerId), {
         subject: `Your Bechedaw listing was ${body.status}`,
         text: `${listing.title} was ${body.status} by the Bechedaw admin team.${body.status === "approved" ? " It is now eligible to appear in the marketplace." : " Please review the listing and submit an updated version if needed."}`,
       }).catch(() => false);
@@ -433,7 +433,7 @@ adminRouter.post(
               },
             },
           );
-        void emailOrderParties(
+        await emailOrderParties(
           order,
           "Payment refunded",
           `Order ${id} was refunded. The payment reversal was confirmed by the sandbox gateway.`,
@@ -481,7 +481,7 @@ adminRouter.post(
           },
         },
       );
-    void emailOrderParties(
+    await emailOrderParties(
       order,
       "Payment refunded",
       `Order ${id} was refunded. The payment reversal has been submitted successfully.`,
