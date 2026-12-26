@@ -4,7 +4,7 @@ Latest verification (22 December 2026): the suite now passes 16 integration test
 
 Private conversations use `messages` with participant-only reads and indexed queries. `emailDeliveries` records pending configuration, provider acceptance and failures; acceptance does not prove inbox delivery. Resend's Free plan is provisioned and connected to the server's production environment. A live marketplace message triggered an email, and Resend's email lookup reported `last_event: delivered`.
 
-Current sending uses `Bechedaw <onboarding@resend.dev>` and is restricted by Resend to the account owner's email. No user-owned sending domain is available, so arbitrary-recipient email delivery cannot be enabled without first registering or connecting a domain that the project owner controls. The notification feature itself is implemented and provider delivery has been verified to the owner address.
+Production sending now uses Gmail SMTP from `Bechedaw <shadianoormou.cse@gmail.com>` via Vercel Secret environment variables. A live SMTP message was accepted and found in the recipient Gmail mailbox (Spam). Resend remains configured as a fallback, but the Gmail SMTP path supports arbitrary recipients without requiring a custom sending domain.
 
 Express 5 and TypeScript API for the Bechedaw community marketplace. MongoDB stores marketplace and Better Auth records.
 
