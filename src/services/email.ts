@@ -1,6 +1,7 @@
 import { env } from "../config/env.js";
 import { db } from "../db/mongo.js";
 import nodemailer from "nodemailer";
+import { ObjectId } from "mongodb";
 
 const smtpTransport = env.SMTP_USER && env.SMTP_PASS
   ? nodemailer.createTransport({
@@ -68,4 +69,18 @@ export async function sendEmailNotification(input: {
     await outbox.updateOne({ _id: record.insertedId }, { $set: { status: "failed", updatedAt: new Date() } });
     return false;
   }
+}
+
+/** Send a lifecycle email to a marketplace member when their account has an address. */
+export async function sendUserEmail(
+  userId: string,
+  input: Omit<Parameters<typeof sendEmailNotification>[0], "to">,
+) {
+  const conditions: Record<string, unknown>[] = [{ id: userId }];
+  if (ObjectId.isValid(userId)) conditions.push({ _id: new ObjectId(userId) });
+  const user = await db()
+    .collection<{ email?: string }>("users")
+    .findOne({ $or: conditions }, { projection: { email: 1 } });
+  if (!user?.email) return false;
+  return sendEmailNotification({ to: user.email, ...input });
 }

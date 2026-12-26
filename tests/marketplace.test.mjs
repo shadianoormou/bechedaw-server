@@ -383,6 +383,18 @@ test("webhook rejects invalid signature and amount, then updates pending payment
       .countDocuments({ referenceId: orderId }),
     2,
   );
+  assert.equal(
+    await database.collection("emailDeliveries").countDocuments({
+      subject: `Payment confirmed for Bechedaw order ${orderId}`,
+    }),
+    1,
+  );
+  assert.equal(
+    await database.collection("emailDeliveries").countDocuments({
+      subject: `New paid Bechedaw order ${orderId}`,
+    }),
+    1,
+  );
 });
 test("paid order ships, buyer receives, only delivered buyer can review once", async () => {
   assert.equal(
@@ -881,4 +893,52 @@ test("sandbox network failure gives 502 and releases the listing reservation", a
     globalThis.fetch = originalFetch;
     env.PAYMENT_PROVIDER = "stripe";
   }
+});
+
+test("wishlist price drops create an in-app alert and lifecycle email", async () => {
+  const priceDropListingId = new ObjectId();
+  await database.collection("listings").insertOne({
+    _id: priceDropListingId,
+    ...draft,
+    sellerId: "seller",
+    price: 5000,
+    status: "approved",
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  await database.collection("users").updateOne(
+    { id: "user" },
+    { $addToSet: { wishlist: priceDropListingId.toString() } },
+  );
+  const result = await request(`/api/listings/${priceDropListingId}`, {
+    role: "seller",
+    method: "PATCH",
+    body: { price: 4200 },
+  });
+  assert.equal(result.status, 200);
+  assert.equal(
+    await database.collection("notifications").countDocuments({
+      userId: "user",
+      type: "price-drop",
+      referenceId: priceDropListingId.toString(),
+    }),
+    1,
+  );
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (
+      await database.collection("emailDeliveries").countDocuments({
+        to: "user@test.invalid",
+        subject: `Price drop: ${draft.title}`,
+      })
+    )
+      break;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.equal(
+    await database.collection("emailDeliveries").countDocuments({
+      to: "user@test.invalid",
+      subject: `Price drop: ${draft.title}`,
+    }),
+    1,
+  );
 });

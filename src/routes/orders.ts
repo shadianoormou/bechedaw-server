@@ -7,6 +7,7 @@ import { ObjectId } from "mongodb";
 import { env } from "../config/env.js";
 import { db } from "../db/mongo.js";
 import { authenticate, allowRoles } from "../middleware/auth.js";
+import { sendUserEmail } from "../services/email.js";
 import { asyncRoute, HttpError, parseBody } from "../utils/http.js";
 
 export const ordersRouter = Router();
@@ -345,6 +346,28 @@ ordersRouter.patch(
         read: false,
         createdAt: new Date(),
       });
+    const statusEmail =
+      body.status === "shipped"
+        ? {
+            userId: order.buyerId,
+            subject: `Your Bechedaw order ${id} has shipped`,
+            text: `Order ${id} has been shipped by the seller. You will receive another update when delivery is confirmed.`,
+          }
+        : body.status === "delivered"
+          ? {
+              userId: order.buyerId,
+              subject: `Your Bechedaw order ${id} was delivered`,
+              text: `Order ${id} was marked delivered. You can now leave a review from your dashboard.`,
+            }
+          : {
+              userId: order.sellerId,
+              subject: `Bechedaw order ${id} was cancelled`,
+              text: `Order ${id} was cancelled and the listing reservation was released.`,
+            };
+    void sendUserEmail(statusEmail.userId, {
+      subject: statusEmail.subject,
+      text: statusEmail.text,
+    }).catch(() => false);
     res.json({ success: true, message: `Order marked ${body.status}.` });
   }),
 );

@@ -6,6 +6,7 @@ import { stripeGateway } from "../services/stripe.js";
 import { env } from "../config/env.js";
 import { db } from "../db/mongo.js";
 import { authenticate, allowRoles } from "../middleware/auth.js";
+import { sendUserEmail } from "../services/email.js";
 import { asyncRoute, HttpError, parseBody } from "../utils/http.js";
 
 export const adminRouter = Router();
@@ -195,6 +196,16 @@ adminRouter.patch(
       "seller-application",
       id.toString(),
     );
+    void sendUserEmail(application.userId, {
+      subject:
+        body.decision === "approved"
+          ? "Your Bechedaw seller application was approved"
+          : "Your Bechedaw seller application was not approved",
+      text:
+        body.decision === "approved"
+          ? `Congratulations! Your seller application for ${application.businessName} was approved. You can now publish listings and manage orders on Bechedaw.`
+          : `Your seller application for ${application.businessName} was not approved this time. You can update your information and apply again from your Bechedaw dashboard.`,
+    }).catch(() => false);
     res.json({
       success: true,
       message: `Seller application ${body.decision}.`,
@@ -254,6 +265,10 @@ adminRouter.patch(
         "listing",
         id.toString(),
       );
+      void sendUserEmail(String(listing.sellerId), {
+        subject: `Your Bechedaw listing was ${body.status}`,
+        text: `${listing.title} was ${body.status} by the Bechedaw admin team.${body.status === "approved" ? " It is now eligible to appear in the marketplace." : " Please review the listing and submit an updated version if needed."}`,
+      }).catch(() => false);
     }
     res.json({ success: true, message: "Listing updated." });
   }),
@@ -418,6 +433,11 @@ adminRouter.post(
               },
             },
           );
+        void emailOrderParties(
+          order,
+          "Payment refunded",
+          `Order ${id} was refunded. The payment reversal was confirmed by the sandbox gateway.`,
+        );
         return res.json({
           success: true,
           message: "Sandbox refund confirmed by the gateway.",
@@ -461,6 +481,11 @@ adminRouter.post(
           },
         },
       );
+    void emailOrderParties(
+      order,
+      "Payment refunded",
+      `Order ${id} was refunded. The payment reversal has been submitted successfully.`,
+    );
     res.json({ success: true, message: "Refund submitted." });
   }),
 );
@@ -584,4 +609,18 @@ async function notify(
     read: false,
     createdAt: new Date(),
   });
+}
+
+async function emailOrderParties(
+  order: Record<string, unknown>,
+  subject: string,
+  text: string,
+) {
+  const recipients = [String(order.buyerId ?? ""), String(order.sellerId ?? "")]
+    .filter(Boolean);
+  await Promise.all(
+    [...new Set(recipients)].map((userId) =>
+      sendUserEmail(userId, { subject, text }).catch(() => false),
+    ),
+  );
 }

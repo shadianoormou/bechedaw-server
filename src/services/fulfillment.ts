@@ -1,6 +1,7 @@
 import { ObjectId } from "mongodb";
 import { db, mongoClient } from "../db/mongo.js";
 import { HttpError } from "../utils/http.js";
+import { sendUserEmail } from "./email.js";
 export type VerifiedPayment = {
   orderId: string;
   sessionId: string;
@@ -26,6 +27,9 @@ export async function fulfillVerifiedPayment(payment: VerifiedPayment) {
       "The verified payment amount does not match the order.",
     );
   const now = new Date();
+  let fulfilledOrder:
+    | { buyerId: string; sellerId: string; amount: number }
+    | undefined;
   await mongoClient().withSession(async (databaseSession) => {
     await databaseSession.withTransaction(async () => {
       const options = { session: databaseSession };
@@ -121,6 +125,26 @@ export async function fulfillVerifiedPayment(payment: VerifiedPayment) {
           ],
           options,
         );
+      fulfilledOrder = {
+        buyerId: String(current.buyerId),
+        sellerId: String(current.sellerId),
+        amount: Number(current.amount),
+      };
     });
   });
+  if (fulfilledOrder) {
+    const finalized = fulfilledOrder;
+    const orderId = payment.orderId;
+    const amount = finalized.amount.toLocaleString();
+    await Promise.all([
+      sendUserEmail(finalized.buyerId, {
+        subject: `Payment confirmed for Bechedaw order ${orderId}`,
+        text: `Your payment of ৳${amount} for order ${orderId} was verified successfully. The seller has been notified and will prepare your order.`,
+      }).catch(() => false),
+      sendUserEmail(finalized.sellerId, {
+        subject: `New paid Bechedaw order ${orderId}`,
+        text: `Payment of ৳${amount} for order ${orderId} was verified. Please open your seller dashboard to arrange shipment.`,
+      }).catch(() => false),
+    ]);
+  }
 }

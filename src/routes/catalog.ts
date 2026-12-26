@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ObjectId } from "mongodb";
 import { db } from "../db/mongo.js";
 import { authenticate, allowRoles } from "../middleware/auth.js";
+import { sendUserEmail } from "../services/email.js";
 import type { ListingRecord } from "../types/index.js";
 import { asyncRoute, HttpError, parseBody, routeParam } from "../utils/http.js";
 
@@ -363,6 +364,43 @@ catalogRouter.patch(
         409,
         "A checkout has started for this listing. Reload before editing.",
       );
+    if (typeof body.price === "number" && body.price < Number(listing.price)) {
+      const oldPrice = Number(listing.price);
+      const watchers = await db()
+        .collection<{ id?: string; _id?: ObjectId; email?: string; name?: string }>(
+          "users",
+        )
+        .find({ wishlist: id.toString() })
+        .project({ id: 1, _id: 1, email: 1, name: 1 })
+        .limit(500)
+        .toArray()
+        .then((rows) =>
+          rows.filter((row) => String(row.id ?? row._id) !== userId(req)),
+        );
+      const now = new Date();
+      if (watchers.length) {
+        await db()
+          .collection("notifications")
+          .insertMany(
+            watchers.map((watcher) => ({
+              userId: String(watcher.id ?? watcher._id),
+              title: "Wishlist price drop",
+              message: `${listing.title} dropped from ৳${oldPrice.toLocaleString()} to ৳${body.price!.toLocaleString()}.`,
+              type: "price-drop",
+              referenceId: id.toString(),
+              read: false,
+              createdAt: now,
+            })),
+          );
+        for (const watcher of watchers) {
+          const watcherId = String(watcher.id ?? watcher._id);
+          void sendUserEmail(watcherId, {
+            subject: `Price drop: ${listing.title}`,
+            text: `Good news${watcher.name ? `, ${watcher.name}` : ""}!\n\n${listing.title} on your Bechedaw wishlist is now ৳${body.price.toLocaleString()} (was ৳${oldPrice.toLocaleString()}).\n\nOpen the listing to see the updated details.`,
+          }).catch(() => false);
+        }
+      }
+    }
     res.json({ success: true, message: "Changes submitted for approval." });
   }),
 );
