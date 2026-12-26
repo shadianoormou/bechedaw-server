@@ -1,5 +1,9 @@
 # Bechedaw API
 
+Latest verification (22 December 2026): the suite now passes 16 integration tests, including private conversation isolation, read markers, recipient bans and order-reference checks. Hosted Stripe Checkout, the real Stripe-originated webhook, receipt, delivery, review and an actual Stripe test refund all passed. This completes the hosted-payment check described as pending in the earlier notes below.
+
+Private conversations use `messages` with participant-only reads and indexed queries. `emailDeliveries` records pending configuration, provider acceptance and failures; acceptance does not prove inbox delivery. Set `RESEND_API_KEY` and `EMAIL_FROM` (from a verified sending domain) to enable email alerts for new marketplace messages. Free Resend provisioning was attempted for `mail.shadianoor.dev`. Vercel requires human acceptance of its Marketplace terms before it will provision this resource; the CLI explicitly refused agent acceptance. Email delivery remains unverified until that account step is completed.
+
 Express 5 and TypeScript API for the Bechedaw community marketplace. MongoDB stores marketplace and Better Auth records.
 
 | Project           | Link                                                                                         |
